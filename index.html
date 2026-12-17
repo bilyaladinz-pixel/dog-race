@@ -1,0 +1,452 @@
+﻿<!DOCTYPE html>
+<html lang="kk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Дауыспен жарыс — Иттер жарысы</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b0d17;
+      --card: #15192b;
+      --accent: #a855f7;
+      --accent2: #06b6d4;
+      --gold: #fbbf24;
+      --text: #f8fafc;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: radial-gradient(circle at top, #1e1b4b, var(--bg)); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 16px; }
+    h1 { font-size: 1.8rem; text-align: center; margin-bottom: 12px; background: linear-gradient(90deg, #e879f9, #38bdf8); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .card { background: var(--card); border: 1px solid rgba(255,255,255,0.1); border-radius: 20px; padding: 20px; width: 100%; max-width: 900px; box-shadow: 0 20px 50px rgba(0,0,0,0.5); }
+    .btn { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; border: none; padding: 14px 24px; border-radius: 14px; font-size: 1.05rem; font-weight: 700; cursor: pointer; transition: 0.15s; margin: 6px; }
+    .btn:active { transform: scale(0.96); }
+    .btn-secondary { background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); }
+    .btn-gold { background: linear-gradient(135deg, #f59e0b, #fbbf24); color: #000; }
+    .hidden { display: none !important; }
+    .center { text-align: center; }
+
+    /* Host Layout */
+    .lobby-grid { display: flex; flex-wrap: wrap; gap: 24px; align-items: center; justify-content: center; margin: 20px 0; }
+    #qrcode { background: #fff; padding: 14px; border-radius: 16px; display: inline-block; }
+    .room-code { font-size: 3rem; font-weight: 900; letter-spacing: 6px; color: var(--gold); text-shadow: 0 0 20px rgba(251,191,36,0.4); }
+    .players-list { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 16px; }
+    .player-chip { background: rgba(255,255,255,0.08); padding: 8px 16px; border-radius: 99px; font-weight: 600; display: flex; align-items: center; gap: 8px; border: 1px solid rgba(255,255,255,0.15); }
+    .dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+
+    /* Race Track */
+    .track-container { margin-top: 20px; display: flex; flex-direction: column; gap: 14px; }
+    .lane { background: rgba(255,255,255,0.05); border-radius: 14px; padding: 10px 14px; position: relative; border: 1px solid rgba(255,255,255,0.08); }
+    .lane-header { display: flex; justify-content: space-between; font-size: 0.95rem; font-weight: 700; margin-bottom: 6px; }
+    .track-bar { height: 42px; background: rgba(0,0,0,0.4); border-radius: 10px; position: relative; overflow: hidden; border-right: 4px dashed var(--gold); }
+    .runner { position: absolute; top: 50%; transform: translateY(-50%) scaleX(-1); font-size: 2rem; left: 0%; transition: left 0.12s linear; user-select: none; }
+    .progress-fill { height: 100%; width: 0%; opacity: 0.25; transition: width 0.12s linear; }
+
+    /* Countdown & Winner */
+    .countdown { font-size: 6rem; font-weight: 900; color: var(--gold); text-align: center; padding: 40px 0; text-shadow: 0 0 30px rgba(251,191,36,0.6); }
+    .winner-box { text-align: center; padding: 20px 0; }
+    .trophy { font-size: 4.5rem; margin-bottom: 8px; }
+    .winner-name { font-size: 2.6rem; font-weight: 900; color: #e879f9; text-shadow: 0 0 25px rgba(232,121,249,0.7); margin-bottom: 16px; }
+    .results-list { max-width: 420px; margin: 0 auto 20px; text-align: left; }
+    .result-row { display: flex; justify-content: space-between; padding: 10px 16px; background: rgba(255,255,255,0.06); margin-bottom: 8px; border-radius: 12px; font-weight: 700; font-size: 1.1rem; }
+
+    /* Player View */
+    input[type="text"] { width: 100%; max-width: 320px; padding: 14px; border-radius: 12px; border: 2px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.4); color: #fff; font-size: 1.2rem; text-align: center; margin: 12px 0; outline: none; }
+    .meter-wrap { width: 100%; height: 28px; background: rgba(0,0,0,0.5); border-radius: 14px; overflow: hidden; margin: 16px 0; border: 1px solid rgba(255,255,255,0.15); }
+    .meter-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #22c55e, #eab308, #ef4444); transition: width 0.08s linear; }
+    .tap-btn { width: 100%; max-width: 300px; height: 140px; border-radius: 24px; font-size: 1.5rem; font-weight: 900; background: linear-gradient(135deg, #ec4899, #8b5cf6); color: #fff; border: none; box-shadow: 0 10px 30px rgba(236,72,153,0.4); margin-top: 12px; touch-action: manipulation; }
+    .tap-btn:active { transform: scale(0.95); }
+    .status-badge { display: inline-block; padding: 6px 14px; border-radius: 99px; font-size: 0.85rem; background: rgba(34,197,94,0.2); color: #4ade80; margin-bottom: 10px; }
+    #confetti-canvas { position: fixed; inset: 0; pointer-events: none; z-index: 999; }
+  </style>
+</head>
+<body>
+  <canvas id="confetti-canvas"></canvas>
+
+  <!-- БАСТЫ М?ЗІР -->
+  <div id="view-home" class="card center">
+    <h1>?? ДАУЫСПЕН ЖАРЫС</h1>
+    <p style="opacity:0.8; margin-bottom:20px;">QR-код ар?ылы кіріп, телефон?а ай?айлап жарысатын интерактивті ойын</p>
+    <button class="btn" onclick="initHost()">??? ?лкен экран (Ж?ргізуші)</button>
+    <button class="btn btn-secondary" onclick="showJoinForm('')">?? ?атысушы (Телефон)</button>
+  </div>
+
+  <!-- ?ЛКЕН ЭКРАН (HOST) -->
+  <div id="view-host" class="card hidden">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+      <h1>?? ИТТЕР ЖАРЫСЫ</h1>
+      <span id="host-status" class="status-badge">?осылуда...</span>
+    </div>
+
+    <!-- Лобби -->
+    <div id="host-lobby" class="center">
+      <div class="lobby-grid">
+        <div>
+          <p style="font-size:0.9rem; opacity:0.8; margin-bottom:8px;">?АТЫСУ ?ШІН СКАНЕРЛЕ?ІЗ</p>
+          <div id="qrcode"></div>
+        </div>
+        <div>
+          <p style="opacity:0.7;">Б?лме коды:</p>
+          <div id="display-room-code" class="room-code">----</div>
+          <button class="btn btn-secondary" onclick="copyRoomLink()">?? Сілтемені к?шіру</button>
+        </div>
+      </div>
+      <h3>?атысушылар (<span id="player-count">0</span>):</h3>
+      <div id="lobby-players" class="players-list"></div>
+      <div style="margin-top:24px;">
+        <button class="btn btn-gold" onclick="startRace(false)">?? Жарысты бастау</button>
+        <button class="btn btn-secondary" onclick="startRace(true)">?? Демо (боттармен)</button>
+      </div>
+    </div>
+
+    <!-- Кері сана? -->
+    <div id="host-countdown" class="countdown hidden">3</div>
+
+    <!-- Жарыс -->
+    <div id="host-race" class="hidden">
+      <div id="track-container" class="track-container"></div>
+    </div>
+
+    <!-- Же?імпаз -->
+    <div id="host-winner" class="winner-box hidden">
+      <div class="trophy">??</div>
+      <p style="opacity:0.8;">ЖАРЫС ЖЕ?ІМПАЗЫ</p>
+      <div id="winner-name" class="winner-name">—</div>
+      <div id="results-list" class="results-list"></div>
+      <button class="btn btn-gold" onclick="startRace(isDemoMode)">?? Та?ы бір жарыс</button>
+      <button class="btn btn-secondary" onclick="backToLobby()">?? Лоббиге ?айту</button>
+    </div>
+  </div>
+
+  <!-- ?АТЫСУШЫ (PLAYER) -->
+  <div id="view-player" class="card center hidden">
+    <h1>?? ?АТЫСУ</h1>
+    <div id="player-join-form">
+      <p style="opacity:0.8;">Б?лме коды: <b id="player-room-label" style="color:var(--gold); font-size:1.2rem;"></b></p>
+      <input type="text" id="input-room" placeholder="Б?лме коды (мыс: 1234)" maxlength="4" inputmode="numeric" />
+      <input type="text" id="input-name" placeholder="Аты?ызды жазы?ыз" maxlength="16" />
+      <br />
+      <button class="btn" onclick="joinGame()">? Ойын?а кіру</button>
+    </div>
+
+    <div id="player-controller" class="hidden">
+      <span id="player-status" class="status-badge">?осылды</span>
+      <h2 id="my-name-display" style="color:var(--gold); margin-bottom:6px;"></h2>
+      <p id="race-state-text" style="opacity:0.85; font-size:1.05rem; margin-bottom:12px;">Ж?ргізуші жарысты баста?анша к?ті?із...</p>
+      <button id="mic-btn" class="btn" onclick="enableMic()">?? Микрофонды ?осу</button>
+      <div class="meter-wrap"><div id="mic-meter" class="meter-fill"></div></div>
+      <p style="font-size:0.85rem; opacity:0.6;">Немесе т?мендегі батырманы жылдам басы?ыз:</p>
+      <button class="tap-btn" ontouchstart="handleTap(event)" onmousedown="handleTap(event)">?? АЛ?А! (Т?РТУ)</button>
+    </div>
+  </div>
+
+<script>
+  const COLORS = ['#a855f7', '#06b6d4', '#f59e0b', '#ec4899', '#10b981', '#ef4444', '#3b82f6', '#eab308'];
+  const MQTT_URL = 'wss://broker.hivemq.com:8884/mqtt';
+  let client = null;
+  let roomCode = '';
+  let players = {}; // { id: { name, color, progress } }
+  let gameState = 'lobby'; // lobby, countdown, racing, finished
+  let isDemoMode = false;
+  let demoTimer = null;
+
+  // Player vars
+  let myId = 'p_' + Math.random().toString(36).slice(2, 9);
+  let myName = '';
+  let myColor = COLORS[Math.floor(Math.random() * COLORS.length)];
+  let micActive = false;
+  let audioCtx, analyser, dataArray;
+  let lastSendTime = 0;
+
+  // Check URL ?room=XXXX
+  const params = new URLSearchParams(window.location.search);
+  const urlRoom = params.get('room');
+  if (urlRoom) {
+    showJoinForm(urlRoom);
+  }
+
+  function showView(id) {
+    ['view-home', 'view-host', 'view-player'].forEach(v => document.getElementById(v).classList.add('hidden'));
+    document.getElementById(id).classList.remove('hidden');
+  }
+
+  function connectMQTT(topic, onMessage, statusElId) {
+    const statusEl = document.getElementById(statusElId);
+    statusEl.textContent = '?осылуда...';
+    client = mqtt.connect(MQTT_URL, { reconnectPeriod: 2000 });
+    client.on('connect', () => {
+      statusEl.textContent = '? Онлайн';
+      statusEl.style.color = '#4ade80';
+      client.subscribe(topic);
+    });
+    client.on('message', (t, msg) => {
+      try { onMessage(JSON.parse(msg.toString())); } catch(e) {}
+    });
+  }
+
+  // ===== HOST LOGIC =====
+  function initHost() {
+    showView('view-host');
+    roomCode = Math.floor(1000 + Math.random() * 9000).toString();
+    document.getElementById('display-room-code').textContent = roomCode;
+
+    const baseUrl = window.location.href.split('?')[0];
+    const joinUrl = `${baseUrl}?room=${roomCode}`;
+    document.getElementById('qrcode').innerHTML = '';
+    new QRCode(document.getElementById('qrcode'), { text: joinUrl, width: 180, height: 180 });
+
+    connectMQTT(`dograce/${roomCode}/#`, (data) => {
+      if (data.type === 'join') {
+        if (!players[data.id]) {
+          players[data.id] = { name: data.name, color: data.color, progress: 0 };
+          renderLobbyPlayers();
+        }
+      } else if (data.type === 'boost' && gameState === 'racing' && players[data.id]) {
+        players[data.id].progress = Math.min(100, players[data.id].progress + data.amount);
+        updateTrackUI();
+        checkWinner();
+      }
+    }, 'host-status');
+  }
+
+  function copyRoomLink() {
+    const baseUrl = window.location.href.split('?')[0];
+    const joinUrl = `${baseUrl}?room=${roomCode}`;
+    navigator.clipboard.writeText(joinUrl).then(() => alert('Сілтеме к?шірілді:\n' + joinUrl));
+  }
+
+  function renderLobbyPlayers() {
+    const list = document.getElementById('lobby-players');
+    const ids = Object.keys(players);
+    document.getElementById('player-count').textContent = ids.length;
+    list.innerHTML = ids.map(id => {
+      const p = players[id];
+      return `<div class="player-chip"><span class="dot" style="background:${p.color}"></span>${p.name}</div>`;
+    }).join('');
+  }
+
+  function startRace(demo) {
+    isDemoMode = demo;
+    if (demo) {
+      players = {
+        b1: { name: 'Тал?ат', color: '#a855f7', progress: 0 },
+        b2: { name: 'Бахтияр', color: '#06b6d4', progress: 0 },
+        b3: { name: '?арлы?аш', color: '#f59e0b', progress: 0 },
+        b4: { name: 'Айтк?л', color: '#10b981', progress: 0 },
+        b5: { name: 'Асылхан', color: '#ef4444', progress: 0 }
+      };
+    } else if (Object.keys(players).length === 0) {
+      alert('Алдымен ?атысушылар QR-код ар?ылы кірсін немесе "Демо" батырмасын басы?ыз!');
+      return;
+    } else {
+      Object.values(players).forEach(p => p.progress = 0);
+    }
+
+    document.getElementById('host-lobby').classList.add('hidden');
+    document.getElementById('host-winner').classList.add('hidden');
+    document.getElementById('host-race').classList.add('hidden');
+    const cd = document.getElementById('host-countdown');
+    cd.classList.remove('hidden');
+    gameState = 'countdown';
+
+    let count = 3;
+    cd.textContent = count;
+    const timer = setInterval(() => {
+      count--;
+      if (count > 0) {
+        cd.textContent = count;
+      } else {
+        clearInterval(timer);
+        cd.classList.add('hidden');
+        beginRacing();
+      }
+    }, 800);
+  }
+
+  function beginRacing() {
+    gameState = 'racing';
+    document.getElementById('host-race').classList.remove('hidden');
+    if (client) client.publish(`dograce/${roomCode}/state`, JSON.stringify({ type: 'state', state: 'racing' }));
+    renderTrack();
+    if (isDemoMode) {
+      clearInterval(demoTimer);
+      demoTimer = setInterval(() => {
+        if (gameState !== 'racing') { clearInterval(demoTimer); return; }
+        Object.values(players).forEach(p => {
+          p.progress = Math.min(100, p.progress + (Math.random() * 4.5 + 1.2));
+        });
+        updateTrackUI();
+        checkWinner();
+      }, 150);
+    }
+  }
+
+  function renderTrack() {
+    const tc = document.getElementById('track-container');
+    tc.innerHTML = Object.entries(players).map(([id, p]) => `
+      <div class="lane">
+        <div class="lane-header">
+          <span><span class="dot" style="background:${p.color}; margin-right:6px;"></span>${p.name}</span>
+          <span id="pct-${id}">0%</span>
+        </div>
+        <div class="track-bar">
+          <div id="fill-${id}" class="progress-fill" style="background:${p.color}"></div>
+          <div id="dog-${id}" class="runner">??</div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function updateTrackUI() {
+    Object.entries(players).forEach(([id, p]) => {
+      const pct = Math.round(p.progress);
+      const pctEl = document.getElementById(`pct-${id}`);
+      const fillEl = document.getElementById(`fill-${id}`);
+      const dogEl = document.getElementById(`dog-${id}`);
+      if (pctEl) pctEl.textContent = pct + '%';
+      if (fillEl) fillEl.style.width = pct + '%';
+      if (dogEl) dogEl.style.left = Math.min(88, p.progress * 0.88) + '%';
+    });
+  }
+
+  function checkWinner() {
+    const sorted = Object.values(players).sort((a, b) => b.progress - a.progress);
+    if (sorted.length > 0 && sorted[0].progress >= 100) {
+      gameState = 'finished';
+      clearInterval(demoTimer);
+      if (client) client.publish(`dograce/${roomCode}/state`, JSON.stringify({ type: 'state', state: 'finished' }));
+      showWinner(sorted);
+    }
+  }
+
+  function showWinner(sorted) {
+    document.getElementById('host-race').classList.add('hidden');
+    document.getElementById('host-winner').classList.remove('hidden');
+    document.getElementById('winner-name').textContent = sorted[0].name;
+    document.getElementById('results-list').innerHTML = sorted.map((p, i) => `
+      <div class="result-row">
+        <span>${i + 1}. <span class="dot" style="background:${p.color}; margin:0 6px;"></span>${p.name}</span>
+        <span>${Math.round(p.progress)}%</span>
+      </div>
+    `).join('');
+    launchConfetti();
+  }
+
+  function backToLobby() {
+    gameState = 'lobby';
+    clearInterval(demoTimer);
+    document.getElementById('host-winner').classList.add('hidden');
+    document.getElementById('host-lobby').classList.remove('hidden');
+    if (isDemoMode) players = {};
+    renderLobbyPlayers();
+  }
+
+  // ===== PLAYER LOGIC =====
+  function showJoinForm(code) {
+    showView('view-player');
+    if (code) {
+      document.getElementById('input-room').value = code;
+      document.getElementById('player-room-label').textContent = code;
+    }
+  }
+
+  function joinGame() {
+    roomCode = document.getElementById('input-room').value.trim();
+    myName = document.getElementById('input-name').value.trim();
+    if (!roomCode || !myName) {
+      alert('Б?лме коды мен аты?ызды жазы?ыз!');
+      return;
+    }
+    document.getElementById('player-join-form').classList.add('hidden');
+    document.getElementById('player-controller').classList.remove('hidden');
+    document.getElementById('my-name-display').textContent = myName;
+
+    connectMQTT(`dograce/${roomCode}/state`, (data) => {
+      if (data.type === 'state') {
+        const txt = document.getElementById('race-state-text');
+        if (data.state === 'racing') txt.textContent = '?? ЖАРЫС БАСТАЛДЫ! АЙ?АЙЛА?ЫЗ!';
+        if (data.state === 'finished') txt.textContent = '?? Жарыс ая?талды!';
+      }
+    }, 'player-status');
+
+    setTimeout(() => {
+      if (client) client.publish(`dograce/${roomCode}/join`, JSON.stringify({ type: 'join', id: myId, name: myName, color: myColor }));
+    }, 600);
+  }
+
+  function sendBoost(amount) {
+    const now = Date.now();
+    if (now - lastSendTime < 120) return;
+    lastSendTime = now;
+    if (client) client.publish(`dograce/${roomCode}/boost`, JSON.stringify({ type: 'boost', id: myId, amount }));
+  }
+
+  function handleTap(e) {
+    e.preventDefault();
+    sendBoost(4.5);
+    document.getElementById('mic-meter').style.width = '85%';
+    setTimeout(() => { if (!micActive) document.getElementById('mic-meter').style.width = '0%'; }, 150);
+  }
+
+  async function enableMic() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const src = audioCtx.createMediaStreamSource(stream);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 256;
+      src.connect(analyser);
+      dataArray = new Uint8Array(analyser.frequencyBinCount);
+      micActive = true;
+      document.getElementById('mic-btn').textContent = '?? Микрофон ?осулы';
+      document.getElementById('mic-btn').disabled = true;
+      listenMic();
+    } catch (e) {
+      alert('Микрофон?а р??сат берілмеді. Т?мендегі "АЛ?А! (Т?РТУ)" батырмасын ?олдана бері?із.');
+    }
+  }
+
+  function listenMic() {
+    if (!micActive) return;
+    analyser.getByteFrequencyData(dataArray);
+    let sum = 0;
+    for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
+    const avg = sum / dataArray.length;
+    const pct = Math.min(100, Math.round((avg / 100) * 100));
+    document.getElementById('mic-meter').style.width = pct + '%';
+    if (pct > 18) sendBoost(pct / 18);
+    requestAnimationFrame(listenMic);
+  }
+
+  // Confetti
+  function launchConfetti() {
+    const canvas = document.getElementById('confetti-canvas');
+    const ctx = canvas.getContext('2d');
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    const pieces = Array.from({ length: 120 }, () => ({
+      x: Math.random() * canvas.width,
+      y: -20 - Math.random() * 200,
+      size: 6 + Math.random() * 8,
+      color: COLORS[Math.floor(Math.random() * COLORS.length)],
+      speed: 3 + Math.random() * 5,
+      drift: Math.random() * 2 - 1
+    }));
+    let frames = 0;
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      pieces.forEach(p => {
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x, p.y, p.size, p.size);
+        p.y += p.speed;
+        p.x += p.drift;
+      });
+      frames++;
+      if (frames < 180) requestAnimationFrame(draw);
+      else ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+    draw();
+  }
+</script>
+</body>
+</html>
